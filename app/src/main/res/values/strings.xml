@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">通知探针</string>
+    <string name="channel_probe_high">探针-高优先级</string>
+    <string name="channel_probe_call">探针-来电</string>
+    <string name="channel_probe_alarm">探针-闹钟</string>
+</resources>

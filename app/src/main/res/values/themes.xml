@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.NotificationProbe" parent="Theme.Material3.DayNight">
+        <item name="colorPrimary">@color/probe_primary</item>
+        <item name="colorPrimaryDark">@color/probe_primary_dark</item>
+        <item name="colorAccent">@color/probe_accent</item>
+    </style>
+
+    <style name="Theme.NotificationProbe.FullScreen" parent="Theme.NotificationProbe">
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowShowWallpaper">true</item>
+    </style>
+</resources>
