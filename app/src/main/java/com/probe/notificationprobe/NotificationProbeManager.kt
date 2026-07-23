@@ -21,11 +21,12 @@ import androidx.core.app.Person
  *
  * 模式①：普通高优先级横幅（即时）
  * 模式②：CallStyle 来电通知（即时）
- * 模式③：CallStyle + fullScreenIntent 全屏来电（AlarmManager 延迟触发）
- * 模式④：AlarmClock + fullScreenIntent 闹钟式全屏（AlarmManager 延迟触发）
+ * 模式③：CallStyle + fullScreenIntent 全屏来电（ELAPSED_REALTIME_WAKEUP 直接启动前台服务）
+ * 模式④：真正的 AlarmClock 闹钟式全屏（setAlarmClock + RTC_WAKEUP）
  *
- * 模式③④的正确架构：
- * ELAPSED_REALTIME_WAKEUP + setExactAndAllowWhileIdle → BroadcastReceiver → 前台服务 → 铃声+通知+fullScreenIntent
+ * 模式③④架构：
+ * AlarmManager → PendingIntent.getForegroundService() → 前台服务 → 铃声+通知+fullScreenIntent
+ * 不经过 BroadcastReceiver，消除 WakeLock 交接空档。
  */
 class NotificationProbeManager(private val context: Context) {
 
@@ -183,17 +184,20 @@ class NotificationProbeManager(private val context: Context) {
     /**
      * 调度全屏探针（核心锁屏测试）。
      *
-     * 使用 ELAPSED_REALTIME_WAKEUP + setExactAndAllowWhileIdle：
-     * - ELAPSED_REALTIME_WAKEUP：在屏幕关闭、CPU 休眠时唤醒 CPU
-     * - setExactAndAllowWhileIdle：允许在 Doze 模式下精确触发
+     * 模式③：ELAPSED_REALTIME_WAKEUP + setExactAndAllowWhileIdle + getForegroundService()
+     *   → AlarmManager 直接启动前台服务，不经过 BroadcastReceiver，消除 WakeLock 交接空档。
+     *
+     * 模式④：真正的 setAlarmClock() + RTC_WAKEUP + getForegroundService()
+     *   → 使用系统闹钟 API，隐含 RTC_WAKEUP，系统在闹钟前做唤醒准备。
      */
     fun scheduleFullScreenProbe(probeType: String, delayMillis: Long = 30_000L) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val triggerTime = SystemClock.elapsedRealtime() + delayMillis
 
-        val intent = Intent(context, ProbeAlarmReceiver::class.java).apply {
-            putExtra(ProbeAlarmReceiver.EXTRA_PROBE_TYPE, probeType)
-            putExtra(ProbeAlarmReceiver.EXTRA_SCHEDULED_TIME, System.currentTimeMillis() + delayMillis)
+        // Intent 直接指向 ProbeRingtoneService（不经过 Receiver）
+        val serviceIntent = Intent(context, ProbeRingtoneService::class.java).apply {
+            action = ProbeRingtoneService.ACTION_START_FOREGROUND
+            putExtra(ProbeRingtoneService.EXTRA_PROBE_TYPE, probeType)
+            putExtra(ProbeRingtoneService.EXTRA_SCHEDULED_TIME, System.currentTimeMillis() + delayMillis)
         }
 
         val requestCode = when (probeType) {
@@ -201,28 +205,50 @@ class NotificationProbeManager(private val context: Context) {
             else -> RC_ALARM_ALARM
         }
 
-        val pi = PendingIntent.getBroadcast(
-            context, requestCode, intent,
+        // getForegroundService()：创建一个等价于 startForegroundService() 的 PendingIntent
+        val pi = PendingIntent.getForegroundService(
+            context, requestCode, serviceIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        alarmManager.setExactAndAllowWhileIdle(
-            AlarmManager.ELAPSED_REALTIME_WAKEUP,
-            triggerTime,
-            pi
-        )
+        if (probeType == PROBE_TYPE_ALARM_FULL) {
+            // 模式④：真正的系统闹钟 setAlarmClock()
+            val triggerTimeRtc = System.currentTimeMillis() + delayMillis
+            val alarmClockInfo = AlarmManager.AlarmClockInfo(triggerTimeRtc, pi)
+            alarmManager.setAlarmClock(alarmClockInfo, pi)
 
-        Log.i(TAG, "ALARM_SCHEDULED type=$probeType delay=${delayMillis}ms triggerTime=$triggerTime")
-        ProbeLogStore.logProbeEvent(
-            probeType = if (probeType == PROBE_TYPE_FULL_SCREEN_CALL) "③ 全屏来电(已调度)" else "④ 闹钟全屏(已调度)",
-            scheduledTime = System.currentTimeMillis() + delayMillis,
-            extra = mapOf(
-                "延迟" to "${delayMillis / 1000}秒",
-                "API" to "ELAPSED_REALTIME_WAKEUP + setExactAndAllowWhileIdle",
-                "triggerTime" to "$triggerTime",
-                "提示" to "请按Home并锁屏，等待触发"
+            Log.i(TAG, "ALARM_SCHEDULED type=$probeType API=setAlarmClock rtc=$triggerTimeRtc")
+            ProbeLogStore.logProbeEvent(
+                probeType = "④ 闹钟全屏(已调度 setAlarmClock)",
+                scheduledTime = triggerTimeRtc,
+                extra = mapOf(
+                    "延迟" to "${delayMillis / 1000}秒",
+                    "API" to "setAlarmClock + RTC_WAKEUP + getForegroundService",
+                    "rtcTrigger" to "$triggerTimeRtc",
+                    "提示" to "请按Home并锁屏，等待触发"
+                )
             )
-        )
+        } else {
+            // 模式③：ELAPSED_REALTIME_WAKEUP + setExactAndAllowWhileIdle
+            val triggerTime = SystemClock.elapsedRealtime() + delayMillis
+            alarmManager.setExactAndAllowWhileIdle(
+                AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                triggerTime,
+                pi
+            )
+
+            Log.i(TAG, "ALARM_SCHEDULED type=$probeType API=setExactAndAllowWhileIdle trigger=$triggerTime")
+            ProbeLogStore.logProbeEvent(
+                probeType = "③ 全屏来电(已调度 ELAPSED_REALTIME_WAKEUP)",
+                scheduledTime = System.currentTimeMillis() + delayMillis,
+                extra = mapOf(
+                    "延迟" to "${delayMillis / 1000}秒",
+                    "API" to "ELAPSED_REALTIME_WAKEUP + setExactAndAllowWhileIdle + getForegroundService",
+                    "triggerTime" to "$triggerTime",
+                    "提示" to "请按Home并锁屏，等待触发"
+                )
+            )
+        }
     }
 
     // ========================== 辅助方法 ==========================

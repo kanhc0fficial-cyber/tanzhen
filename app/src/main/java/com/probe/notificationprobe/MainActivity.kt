@@ -14,9 +14,8 @@ import com.probe.notificationprobe.databinding.ActivityMainBinding
  * 主页面 —— 4 种通知模式测试 + 权限状态面板 + 日志展示。
  *
  * 核心测试流程（模式③④）：
- * 用户点击"30秒后模拟来电" → AlarmManager 设置精确触发
- * → 用户按 Home 并锁屏 → 30秒后 BroadcastReceiver 被唤醒
- * → 发布 CallStyle/Alarm 高优先级通知 → fullScreenIntent → 点亮屏幕
+ * 用户点击"30秒后模拟来电" → AlarmManager 直接启动前台服务
+ * → 前台服务播放铃声+震动 → 发布通知+fullScreenIntent → 点亮屏幕
  * → 显示全屏"接听/拒绝"页面 → 持续响铃和震动
  *
  * 锁屏时系统允许全屏 Intent 覆盖锁屏；
@@ -41,6 +40,9 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         probeManager = NotificationProbeManager(this)
+
+        // 初始化日志持久化（从磁盘加载历史日志）
+        ProbeLogStore.init(this)
 
         setupButtons()
         setupPermissionRequest()

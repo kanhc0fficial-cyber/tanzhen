@@ -3,14 +3,9 @@ package com.probe.notificationprobe
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
-import android.media.AudioAttributes
-import android.media.MediaPlayer
-import android.media.RingtoneManager
 import android.os.Build
 import android.os.Bundle
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.os.VibratorManager
+import android.util.Log
 import android.view.WindowManager
 import androidx.appcompat.app.AppCompatActivity
 import com.probe.notificationprobe.databinding.ActivityFullScreenProbeBinding
@@ -23,16 +18,15 @@ import java.util.Locale
  *
  * 配置：showWhenLocked=true + turnScreenOn=true（Manifest + 代码双重保障）
  *
- * 当设备处于锁屏状态时，系统会在此 Activity 被启动时点亮屏幕并显示全屏界面。
- * 当设备处于解锁使用中时，系统可能仅显示悬浮通知（这是 Android 预期行为）。
- *
- * 铃声类型：
- * - RINGTONE_TYPE_CALL：来电铃声（TYPE_RINGTONE）
- * - RINGTONE_TYPE_ALARM：闹钟铃声（TYPE_ALARM）
+ * 职责划分：
+ * - Activity 只负责界面展示和用户操作（接听/拒绝/关闭）
+ * - Service 拥有铃声和震动的生命周期
+ * - Activity 被系统销毁时不能停止铃声（防止 HyperOS 回收 Activity 导致铃声中断）
  */
 class FullScreenProbeActivity : AppCompatActivity() {
 
     companion object {
+        private const val TAG = "NotificationProbe"
         const val EXTRA_TITLE = "title"
         const val EXTRA_BODY = "body"
         const val EXTRA_NOTIFICATION_ID = "notificationId"
@@ -43,8 +37,6 @@ class FullScreenProbeActivity : AppCompatActivity() {
     }
 
     private lateinit var binding: ActivityFullScreenProbeBinding
-    private var mediaPlayer: MediaPlayer? = null
-    private var vibrator: Vibrator? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -71,7 +63,6 @@ class FullScreenProbeActivity : AppCompatActivity() {
         val title = intent.getStringExtra(EXTRA_TITLE) ?: "探针来电"
         val body = intent.getStringExtra(EXTRA_BODY) ?: ""
         val notifId = intent.getIntExtra(EXTRA_NOTIFICATION_ID, -1)
-        val ringtoneType = intent.getIntExtra(EXTRA_RINGTONE_TYPE, RINGTONE_TYPE_CALL)
 
         binding.tvCallerName.text = title
         binding.tvCallStatus.text = body
@@ -79,117 +70,53 @@ class FullScreenProbeActivity : AppCompatActivity() {
             .format(Date())
 
         val isLocked = isDeviceLocked()
-        ProbeLogStore.log("FullScreen", "Activity 启动 | title=$title | isLocked=$isLocked | ringtoneType=$ringtoneType")
+        Log.i(TAG, "FULL_SCREEN_ACTIVITY_CREATE title=$title isLocked=$isLocked")
+        ProbeLogStore.log("FULL_SCREEN_ACTIVITY_CREATE", "title=$title | isLocked=$isLocked")
 
-        // 播放铃声（根据类型选择来电铃声或闹钟铃声）
-        startRingtone(ringtoneType)
+        // 注意：不播放铃声、不启动震动 —— 这些由前台服务负责
 
-        // 震动
-        startVibration()
-
-        // 接听
+        // 接听 —— 用户明确操作，停止铃声服务
         binding.fabAccept.setOnClickListener {
-            ProbeLogStore.log("FullScreen", "✅ 接听/确认")
-            stopAll()
+            Log.i(TAG, "USER_ACCEPT")
+            ProbeLogStore.log("USER_ACTION", "✅ 接听/确认")
+            stopRingingService()
+            if (notifId >= 0) cancelNotification(notifId)
             finish()
         }
 
-        // 拒绝
+        // 拒绝 —— 用户明确操作，停止铃声服务
         binding.fabDecline.setOnClickListener {
-            ProbeLogStore.log("FullScreen", "❌ 拒绝/关闭")
-            stopAll()
-            if (notifId >= 0) {
-                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
-                nm.cancel(notifId)
-            }
+            Log.i(TAG, "USER_DECLINE")
+            ProbeLogStore.log("USER_ACTION", "❌ 拒绝/关闭")
+            stopRingingService()
+            if (notifId >= 0) cancelNotification(notifId)
             finish()
         }
 
-        // 关闭按钮
+        // 关闭按钮 —— 用户明确操作，停止铃声服务
         binding.btnDismissFullScreen.setOnClickListener {
-            ProbeLogStore.log("FullScreen", "关闭全屏")
-            stopAll()
-            if (notifId >= 0) {
-                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
-                nm.cancel(notifId)
-            }
+            Log.i(TAG, "USER_DISMISS")
+            ProbeLogStore.log("USER_ACTION", "关闭全屏")
+            stopRingingService()
+            if (notifId >= 0) cancelNotification(notifId)
             finish()
         }
     }
 
-    private fun startRingtone(ringtoneType: Int) {
-        try {
-            val uri = when (ringtoneType) {
-                RINGTONE_TYPE_ALARM -> RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-                else -> RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            }
-
-            val audioUsage = when (ringtoneType) {
-                RINGTONE_TYPE_ALARM -> AudioAttributes.USAGE_ALARM
-                else -> AudioAttributes.USAGE_NOTIFICATION_RINGTONE
-            }
-
-            mediaPlayer = MediaPlayer().apply {
-                setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(audioUsage)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build()
-                )
-                setDataSource(this@FullScreenProbeActivity, uri)
-                isLooping = true
-                prepare()
-                start()
-            }
-            ProbeLogStore.log("FullScreen", "铃声播放开始 (type=${if (ringtoneType == RINGTONE_TYPE_ALARM) "闹钟" else "来电"})")
-        } catch (e: Exception) {
-            ProbeLogStore.log("FullScreen", "铃声播放失败: ${e.message}")
-        }
-    }
-
-    private fun startVibration() {
-        try {
-            vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val vm = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
-                vm.defaultVibrator
-            } else {
-                @Suppress("DEPRECATION")
-                getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
-            }
-
-            val pattern = longArrayOf(0, 500, 300, 500, 300, 500)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                vibrator?.vibrate(VibrationEffect.createWaveform(pattern, 0))
-            } else {
-                @Suppress("DEPRECATION")
-                vibrator?.vibrate(pattern, 0)
-            }
-            ProbeLogStore.log("FullScreen", "震动开始 (循环)")
-        } catch (e: Exception) {
-            ProbeLogStore.log("FullScreen", "震动启动失败: ${e.message}")
-        }
-    }
-
-    private fun stopAll() {
-        // 停止铃声服务（如果之前由 Receiver 启动了）
-        val stopIntent = Intent(this, ProbeRingtoneService::class.java).apply {
+    /**
+     * 只有用户明确点击按钮时才停止铃声服务。
+     * Activity 被系统销毁时不能调用此方法。
+     */
+    private fun stopRingingService() {
+        val intent = Intent(this, ProbeRingtoneService::class.java).apply {
             action = ProbeRingtoneService.ACTION_STOP
         }
-        startService(stopIntent)
+        startService(intent)
+    }
 
-        // 停止本 Activity 的 MediaPlayer
-        try {
-            mediaPlayer?.let {
-                if (it.isPlaying) it.stop()
-                it.release()
-            }
-            mediaPlayer = null
-        } catch (_: Exception) {}
-
-        vibrator?.cancel()
-        vibrator = null
+    private fun cancelNotification(notifId: Int) {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        nm.cancel(notifId)
     }
 
     private fun isDeviceLocked(): Boolean {
@@ -198,8 +125,11 @@ class FullScreenProbeActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        // 注意：不调用 stopRingingService()
+        // Activity 被系统回收/销毁时不能停止铃声，否则 HyperOS 短暂创建 Activity 后回收
+        // 会导致铃声服务也被关掉
+        Log.i(TAG, "FULL_SCREEN_ACTIVITY_DESTROY")
+        ProbeLogStore.log("FULL_SCREEN_ACTIVITY_DESTROY", "Activity 销毁（铃声服务继续运行）")
         super.onDestroy()
-        stopAll()
-        ProbeLogStore.log("FullScreen", "Activity 销毁")
     }
 }

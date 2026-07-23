@@ -50,6 +50,7 @@ class ProbeRingtoneService : Service() {
 
         // Extras
         const val EXTRA_PROBE_TYPE = "probe_type"
+        const val EXTRA_SCHEDULED_TIME = "scheduled_time"
         const val EXTRA_RINGTONE_TYPE = "ringtone_type"
         const val EXTRA_VIBRATE = "vibrate"
         const val EXTRA_AUTO_STOP_MS = "auto_stop_ms"
@@ -108,7 +109,7 @@ class ProbeRingtoneService : Service() {
     private fun startForegroundWithRinging(probeType: String) {
         isRunning = true
         Log.i(TAG, "SERVICE_CREATED probeType=$probeType")
-        ProbeLogStore.log("SERVICE_CREATED", "前台服务启动 | probeType=$probeType")
+        ProbeLogStore.log("SERVICE_ON_START_COMMAND", "probeType=$probeType")
 
         // 1. 立即进入前台状态（必须在 5 秒内调用）
         createNotificationChannel()
