@@ -107,7 +107,13 @@ class ProbeRingtoneService : Service() {
         createNotificationChannel()
 
         // 2. 进入前台状态（必须在 5 秒内）
-        val initialNotification = buildForegroundNotification("Level $probeLevel 运行中")
+        //    Level 4 直接用 CallStyle + fullScreenIntent 作为前台通知
+        //    不能用单独的简单通知 + 再发一个 CallStyle 通知（系统会拒绝）
+        val initialNotification = if (probeLevel == 4) {
+            buildFullScreenCallNotification()
+        } else {
+            buildForegroundNotification("Level $probeLevel 运行中")
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ServiceCompat.startForeground(
@@ -135,10 +141,9 @@ class ProbeRingtoneService : Service() {
                 scheduleAutoStop(30_000L)
             }
             4 -> {
-                // Level 4：通知 + 音频 + 震动 + fullScreenIntent
+                // Level 4：前台通知已含 fullScreenIntent + CallStyle
                 startToneAudio()
                 startVibration()
-                postFullScreenNotification()
                 scheduleAutoStop(60_000L)
             }
         }
@@ -221,9 +226,17 @@ class ProbeRingtoneService : Service() {
         }
     }
 
-    // ========================== fullScreenIntent 通知 ==========================
-
-    private fun postFullScreenNotification() {
+    /**
+     * 构建 CallStyle + fullScreenIntent 前台通知（Level 4）。
+     *
+     * Android 14+ 要求 CallStyle 通知必须满足以下之一：
+     *   1. 是前台服务的通知（通过 startForeground 发布）
+     *   2. 是用户发起的 job
+     *   3. 使用 fullScreenIntent
+     *
+     * 这里同时满足 1 和 3，双重保障。
+     */
+    private fun buildFullScreenCallNotification(): Notification {
         val fullScreenIntent = Intent(this, FullScreenProbeActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION
             putExtra(FullScreenProbeActivity.EXTRA_TITLE, "全屏探针")
@@ -261,7 +274,10 @@ class ProbeRingtoneService : Service() {
             nm.canUseFullScreenIntent()
         } else true
 
-        val notification = NotificationCompat.Builder(this, NotificationProbeManager.CHANNEL_CALL)
+        Log.i(TAG, "NOTIFICATION_BUILT fullScreen canFullScreen=$canFullScreen")
+        ProbeLogStore.log("NOTIFICATION_POSTED", "fullScreen | canFullScreen=$canFullScreen | 作为前台通知发布")
+
+        return NotificationCompat.Builder(this, NotificationProbeManager.CHANNEL_CALL)
             .setSmallIcon(android.R.drawable.ic_menu_call)
             .setContentTitle("全屏来电探针")
             .setContentText("fullScreenIntent + 响铃 + 震动")
@@ -273,16 +289,6 @@ class ProbeRingtoneService : Service() {
             .setSound(null)
             .setFullScreenIntent(fullScreenPI, true)
             .build()
-
-        try {
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.notify(NOTIF_ID + 1, notification)
-            Log.i(TAG, "NOTIFICATION_POSTED fullScreen canFullScreen=$canFullScreen")
-            ProbeLogStore.log("NOTIFICATION_POSTED", "fullScreen | canFullScreen=$canFullScreen | notifId=${NOTIF_ID + 1}")
-        } catch (t: Throwable) {
-            Log.e(TAG, "NOTIFICATION_POSTED_FAILED", t)
-            ProbeLogStore.log("NOTIFICATION_POSTED_FAILED", "${t.javaClass.simpleName}: ${t.message}")
-        }
     }
 
     // ========================== WakeLock ==========================
