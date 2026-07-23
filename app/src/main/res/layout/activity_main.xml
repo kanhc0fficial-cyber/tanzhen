@@ -110,6 +110,60 @@
             android:text="④ 全屏界面（fullScreenIntent + 响铃 + 震动）"
             android:textAllCaps="false" />
 
+        <!-- ====== Level 5：系统管理 Telecom ====== -->
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginVertical="10dp"
+            android:background="#CCCCCC" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="☎ Level 5：系统 Telecom 来电（独立实验）"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="先注册并在系统“通话账户”中启用；30 秒后由 Telecom 接管来电界面。"
+            android:textColor="#666666"
+            android:textSize="12sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnRegisterTelecomAccount"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:text="注册账户"
+                android:textAllCaps="false" />
+
+            <Button
+                android:id="@+id/btnOpenPhoneAccounts"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1"
+                android:text="通话账户设置"
+                android:textAllCaps="false" />
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/btnTest5Telecom"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="⑤ 系统 Telecom 本地模拟来电（30 秒后）"
+            android:textAllCaps="false" />
+
         <!-- ====== 分隔线 ====== -->
         <View
             android:layout_width="match_parent"

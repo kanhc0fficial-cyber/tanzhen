@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import android.telecom.TelecomManager
 import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
@@ -30,6 +31,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var probeManager: NotificationProbeManager
     private lateinit var tvLog: TextView
     private lateinit var tvPermissionStatus: TextView
+    private lateinit var telecomAccountManager: TelecomAccountManager
 
     private val requestNotificationPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -45,9 +47,35 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         probeManager = NotificationProbeManager(this)
+        telecomAccountManager = TelecomAccountManager(this)
 
         tvPermissionStatus = findViewById(R.id.tvPermissionStatus)
         tvLog = findViewById(R.id.tvLog)
+
+        findViewById<Button>(R.id.btnRegisterTelecomAccount).setOnClickListener {
+            try {
+                telecomAccountManager.registerPhoneAccount()
+                refreshStatus()
+                Toast.makeText(this, "Level 5 通话账户已注册；请在系统设置中启用", Toast.LENGTH_LONG).show()
+            } catch (e: Exception) {
+                ProbeLogStore.log("L5_ACCOUNT_REGISTER_ERROR", "${e.javaClass.simpleName}: ${e.message}")
+                Toast.makeText(this, "通话账户注册失败：${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+        findViewById<Button>(R.id.btnOpenPhoneAccounts).setOnClickListener { openPhoneAccountSettings() }
+        findViewById<Button>(R.id.btnTest5Telecom).setOnClickListener {
+            val status = telecomAccountManager.getAccountStatus()
+            if (!status.registered || !status.enabled || status.incomingCallPermitted == false) {
+                Toast.makeText(this, "请先注册并在系统通话账户设置中启用 Level 5 账户", Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
+            if (!probeManager.canScheduleExactAlarms()) {
+                Toast.makeText(this, "请先授予精确闹钟权限，才能在锁屏后 30 秒触发", Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
+            telecomAccountManager.scheduleLocalIncomingCall()
+            Toast.makeText(this, "⑤ 已调度：30 秒后由系统 Telecom 报告来电", Toast.LENGTH_LONG).show()
+        }
 
         // 绑定按钮
         findViewById<Button>(R.id.btnTest1Receiver).setOnClickListener {
@@ -109,11 +137,15 @@ class MainActivity : AppCompatActivity() {
         val notifOk = probeManager.areNotificationsEnabled()
         val exactAlarmOk = probeManager.canScheduleExactAlarms()
         val fullScreenOk = probeManager.canUseFullScreenIntent()
+        val telecomStatus = telecomAccountManager.getAccountStatus()
 
         val statusText = buildString {
             append(if (notifOk) "✅ 通知权限" else "❌ 通知权限")
             append(if (exactAlarmOk) "  ✅ 精确闹钟" else "  ❌ 精确闹钟")
             append(if (fullScreenOk) "  ✅ 全屏通知" else "  ❌ 全屏通知")
+            append("\nLevel 5 账户已注册：${if (telecomStatus.registered) "是" else "否"}")
+            append("  已启用：${if (telecomStatus.enabled) "是" else "否"}")
+            append("  Telecom 允许新来电：${telecomStatus.incomingCallPermitted?.let { if (it) "是" else "否" } ?: "API < 31"}")
         }
         tvPermissionStatus.text = statusText
     }
@@ -146,6 +178,14 @@ class MainActivity : AppCompatActivity() {
             startActivity(intent)
         } catch (e: Exception) {
             Toast.makeText(this, "无法打开设置: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun openPhoneAccountSettings() {
+        try {
+            startActivity(Intent(TelecomManager.ACTION_CHANGE_PHONE_ACCOUNTS))
+        } catch (e: Exception) {
+            Toast.makeText(this, "无法打开通话账户设置: ${e.message}", Toast.LENGTH_SHORT).show()
         }
     }
 

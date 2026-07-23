@@ -21,6 +21,9 @@
     <!-- 唤醒锁 -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+    <!-- HyperOS 查询并管理本应用自己的 Telecom 来电所需；不启用 SELF_MANAGED capability。 -->
+    <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
+
     <!-- 忽略电池优化 -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
@@ -66,6 +69,16 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
+        <!-- Level 5: 系统管理的 Telecom 来电服务。不会启动本应用的全屏 Activity。 -->
+        <service
+            android:name=".ProbeConnectionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_TELECOM_CONNECTION_SERVICE">
+            <intent-filter>
+                <action android:name="android.telecom.ConnectionService" />
+            </intent-filter>
+        </service>
+
         <!-- 闹钟定时触发 Receiver -->
         <receiver
             android:name=".ProbeAlarmReceiver"
@@ -74,6 +87,11 @@
         <!-- 通知按钮动作处理 Receiver -->
         <receiver
             android:name=".ProbeActionReceiver"
+            android:exported="false" />
+
+        <!-- Level 5 的独立定时入口，只负责向 Telecom 报告来电。 -->
+        <receiver
+            android:name=".Level5IncomingCallReceiver"
             android:exported="false" />
 
     </application>
