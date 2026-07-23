@@ -1,246 +1,164 @@
 package com.probe.notificationprobe
 
-import android.Manifest
-import android.content.pm.PackageManager
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.widget.PopupMenu
+import android.os.PowerManager
+import android.provider.Settings
+import android.widget.Button
+import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import com.probe.notificationprobe.databinding.ActivityMainBinding
 
 /**
- * 主页面 —— 4 种通知模式测试 + 权限状态面板 + 日志展示。
+ * 主界面 —— 四层隔离测试按钮。
  *
- * 核心测试流程（模式③④）：
- * 用户点击"30秒后模拟来电" → AlarmManager 直接启动前台服务
- * → 前台服务播放铃声+震动 → 发布通知+fullScreenIntent → 点亮屏幕
- * → 显示全屏"接听/拒绝"页面 → 持续响铃和震动
+ * 四层隔离测试：
+ * ① 息屏 Alarm：Receiver 只写日志
+ * ② 前台服务：只发通知
+ * ③ 音频播放：ToneGenerator
+ * ④ 全屏界面：fullScreenIntent + 响铃 + 震动
  *
- * 锁屏时系统允许全屏 Intent 覆盖锁屏；
- * 手机已解锁正在使用时，通常只显示展开式悬浮通知（Android 预期行为）。
+ * 每层只测一件事，按顺序通过后再测下一层。
+ * 点击按钮后按 Home 并锁屏，30 秒后触发。
  */
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var binding: ActivityMainBinding
     private lateinit var probeManager: NotificationProbeManager
+    private lateinit var tvLog: TextView
+    private lateinit var tvPermissionStatus: TextView
 
-    // Android 13+ 通知权限请求
-    private val notifPermLauncher = registerForActivityResult(
+    private val requestNotificationPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        ProbeLogStore.log("Permission", "通知权限请求结果: ${if (granted) "允许" else "拒绝"}")
-        refreshPermissionStatus()
+        refreshStatus()
+        if (granted) Toast.makeText(this, "通知权限已授予", Toast.LENGTH_SHORT).show()
+        else Toast.makeText(this, "通知权限被拒绝", Toast.LENGTH_SHORT).show()
     }
 
+    @SuppressLint("BatteryLife")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        binding = ActivityMainBinding.inflate(layoutInflater)
-        setContentView(binding.root)
+        setContentView(R.layout.activity_main)
 
         probeManager = NotificationProbeManager(this)
 
-        // 初始化日志持久化（从磁盘加载历史日志）
-        ProbeLogStore.init(this)
+        tvPermissionStatus = findViewById(R.id.tvPermissionStatus)
+        tvLog = findViewById(R.id.tvLog)
 
-        setupButtons()
-        setupPermissionRequest()
-        setupLogRefresh()
-        refreshPermissionStatus()
+        // 绑定按钮
+        findViewById<Button>(R.id.btnTest1Receiver).setOnClickListener {
+            probeManager.scheduleProbe(ProbeAlarmReceiver.PROBE_LEVEL_RECEIVER_ONLY)
+            Toast.makeText(this, "① 已调度：30秒后触发（只写日志）", Toast.LENGTH_LONG).show()
+        }
 
-        ProbeLogStore.log("App", "应用启动 | SDK=${Build.VERSION.SDK_INT} | 设备=${Build.MANUFACTURER} ${Build.MODEL}")
+        findViewById<Button>(R.id.btnTest2Fgs).setOnClickListener {
+            if (!checkPermissions()) return@setOnClickListener
+            probeManager.scheduleProbe(ProbeAlarmReceiver.PROBE_LEVEL_NOTIFICATION)
+            Toast.makeText(this, "② 已调度：30秒后触发（只发通知）", Toast.LENGTH_LONG).show()
+        }
+
+        findViewById<Button>(R.id.btnTest3Audio).setOnClickListener {
+            if (!checkPermissions()) return@setOnClickListener
+            probeManager.scheduleProbe(ProbeAlarmReceiver.PROBE_LEVEL_AUDIO)
+            Toast.makeText(this, "③ 已调度：30秒后触发（通知+音频）", Toast.LENGTH_LONG).show()
+        }
+
+        findViewById<Button>(R.id.btnTest4FullScreen).setOnClickListener {
+            if (!checkPermissions()) return@setOnClickListener
+            probeManager.scheduleProbe(ProbeAlarmReceiver.PROBE_LEVEL_FULL_SCREEN)
+            Toast.makeText(this, "④ 已调度：30秒后触发（全屏+响铃+震动）", Toast.LENGTH_LONG).show()
+        }
+
+        // 刷新状态
+        findViewById<Button>(R.id.btnRefreshStatus).setOnClickListener { refreshStatus() }
+
+        // 打开设置
+        findViewById<Button>(R.id.btnOpenSettings).setOnClickListener {
+            openAppSettings()
+        }
+
+        // 清空日志
+        findViewById<Button>(R.id.btnClearLog).setOnClickListener {
+            ProbeLogStore.clear()
+            refreshLog()
+        }
+
+        // 请求通知权限
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !probeManager.areNotificationsEnabled()) {
+            requestNotificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+
+        // 忽略电池优化
+        requestIgnoreBatteryOptimization()
+
+        // 日志变更回调
+        ProbeLogStore.onLogChanged = { runOnUiThread { refreshLog() } }
     }
 
     override fun onResume() {
         super.onResume()
-        refreshPermissionStatus()
+        refreshStatus()
+        refreshLog()
     }
 
-    // ========================== 按钮绑定 ==========================
+    private fun refreshStatus() {
+        val notifOk = probeManager.areNotificationsEnabled()
+        val exactAlarmOk = probeManager.canScheduleExactAlarms()
+        val fullScreenOk = probeManager.canUseFullScreenIntent()
 
-    private fun setupButtons() {
-        // 刷新状态
-        binding.btnRefreshStatus.setOnClickListener {
-            refreshPermissionStatus()
+        val statusText = buildString {
+            append(if (notifOk) "✅ 通知权限" else "❌ 通知权限")
+            append(if (exactAlarmOk) "  ✅ 精确闹钟" else "  ❌ 精确闹钟")
+            append(if (fullScreenOk) "  ✅ 全屏通知" else "  ❌ 全屏通知")
         }
-
-        // 打开设置（弹出菜单选择）
-        binding.btnOpenSettings.setOnClickListener { v ->
-            showSettingsMenu(v)
-        }
-
-        // ① 普通高优先级横幅（即时）
-        binding.btnTest1Normal.setOnClickListener {
-            ProbeLogStore.log("Test①", "── 触发普通高优先级横幅 ──")
-            probeManager.sendNormalNotification()
-        }
-
-        // ② CallStyle 来电通知（即时）
-        binding.btnTest2Call.setOnClickListener {
-            ProbeLogStore.log("Test②", "── 触发 CallStyle 来电通知 ──")
-            probeManager.sendCallStyleNotification()
-        }
-
-        // ③ CallStyle + fullScreenIntent 全屏来电（30秒后触发）
-        binding.btnTest3FullScreenCall.setOnClickListener {
-            if (!checkPermissionsForFullScreenTest("③ 全屏来电")) return@setOnClickListener
-            ProbeLogStore.log("Test③", "── 调度全屏来电 (30秒后) ──")
-            probeManager.scheduleFullScreenProbe(
-                NotificationProbeManager.PROBE_TYPE_FULL_SCREEN_CALL,
-                30_000L
-            )
-        }
-
-        // ④ AlarmClock + fullScreenIntent 闹钟式全屏（30秒后触发）
-        binding.btnTest4AlarmFull.setOnClickListener {
-            if (!checkPermissionsForFullScreenTest("④ 闹钟全屏")) return@setOnClickListener
-            ProbeLogStore.log("Test④", "── 调度闹钟式全屏 (30秒后) ──")
-            probeManager.scheduleFullScreenProbe(
-                NotificationProbeManager.PROBE_TYPE_ALARM_FULL,
-                30_000L
-            )
-        }
-
-        // 清空日志
-        binding.btnClearLog.setOnClickListener {
-            ProbeLogStore.clear()
-            binding.tvLog.text = "等待测试..."
-        }
+        tvPermissionStatus.text = statusText
     }
 
-    // ========================== 权限拦截检查 ==========================
+    private fun refreshLog() {
+        tvLog.text = ProbeLogStore.getAllLogs()
+    }
 
-    /**
-     * 模式③④的前置权限检查。
-     * 缺少权限时弹出对话框并直接跳转对应设置页面。
-     * @return true=权限满足可以继续, false=已拦截
-     */
-    private fun checkPermissionsForFullScreenTest(testName: String): Boolean {
-        // 1. 通知权限
+    private fun checkPermissions(): Boolean {
         if (!probeManager.areNotificationsEnabled()) {
-            AlertDialog.Builder(this)
-                .setTitle("需要通知权限")
-                .setMessage("$testName 需要通知权限。\n是否打开通知设置？")
-                .setPositiveButton("去设置") { _, _ -> probeManager.openNotificationSettings() }
-                .setNegativeButton("取消", null)
-                .show()
+            Toast.makeText(this, "❌ 请先授予通知权限", Toast.LENGTH_SHORT).show()
             return false
         }
-
-        // 2. 精确闹钟权限（Android 12+）
         if (!probeManager.canScheduleExactAlarms()) {
-            AlertDialog.Builder(this)
-                .setTitle("需要精确闹钟权限")
-                .setMessage("$testName 使用 AlarmManager 定时触发，需要「精确闹钟」权限。\n是否打开设置授权？")
-                .setPositiveButton("去设置") { _, _ -> probeManager.openExactAlarmSettings() }
-                .setNegativeButton("取消", null)
-                .show()
+            Toast.makeText(this, "❌ 请先授予精确闹钟权限", Toast.LENGTH_SHORT).show()
             return false
         }
-
-        // 3. 全屏通知权限（Android 14+）
         if (!probeManager.canUseFullScreenIntent()) {
-            AlertDialog.Builder(this)
-                .setTitle("需要全屏通知权限")
-                .setMessage(
-                    "$testName 需要「全屏通知」权限才能在锁屏时显示全屏界面。\n\n" +
-                    "未授予时，系统会退化为锁屏上的展开式横幅，而不是真正打开全屏 Activity。\n\n" +
-                    "是否立即授权？"
-                )
-                .setPositiveButton("去授权") { _, _ -> probeManager.openFullScreenIntentSettings() }
-                .setNegativeButton("仍然测试") { _, _ ->
-                    // 用户选择在没有全屏权限的情况下仍然测试（观察退化行为）
-                    ProbeLogStore.log(testName, "⚠️ 全屏权限未授予，观察退化行为")
-                    executeFullScreenTest(testName)
-                }
-                .show()
+            Toast.makeText(this, "❌ 请先授予全屏通知权限", Toast.LENGTH_SHORT).show()
             return false
         }
-
         return true
     }
 
-    private fun executeFullScreenTest(testName: String) {
-        if (testName.contains("③")) {
-            probeManager.scheduleFullScreenProbe(
-                NotificationProbeManager.PROBE_TYPE_FULL_SCREEN_CALL, 30_000L
-            )
-        } else {
-            probeManager.scheduleFullScreenProbe(
-                NotificationProbeManager.PROBE_TYPE_ALARM_FULL, 30_000L
-            )
-        }
-    }
-
-    // ========================== 权限请求 ==========================
-
-    private fun setupPermissionRequest() {
-        // Android 13+ 请求通知权限
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
-                != PackageManager.PERMISSION_GRANTED
-            ) {
-                notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    private fun openAppSettings() {
+        try {
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.fromParts("package", packageName, null)
             }
+            startActivity(intent)
+        } catch (e: Exception) {
+            Toast.makeText(this, "无法打开设置: ${e.message}", Toast.LENGTH_SHORT).show()
         }
     }
 
-    // ========================== 权限状态面板 ==========================
-
-    private fun refreshPermissionStatus() {
-        val notifEnabled = probeManager.areNotificationsEnabled()
-        val fullScreenOk = probeManager.canUseFullScreenIntent()
-        val exactAlarmOk = probeManager.canScheduleExactAlarms()
-        val batteryIgnored = probeManager.isIgnoringBatteryOptimizations()
-
-        val status = buildString {
-            appendLine("通知权限：${if (notifEnabled) "✅ 允许" else "❌ 拒绝"}")
-            appendLine("全屏通知(canUseFullScreenIntent)：${if (fullScreenOk) "✅ 允许" else "❌ 拒绝"}${if (Build.VERSION.SDK_INT < 34) " (<Android14 默认允许)" else ""}")
-            appendLine("精确闹钟(canScheduleExactAlarms)：${if (exactAlarmOk) "✅ 允许" else "❌ 拒绝"}${if (Build.VERSION.SDK_INT < 31) " (<Android12 默认允许)" else ""}")
-            appendLine("锁屏通知：需手动确认(系统设置→通知→锁屏)")
-            appendLine("电池优化：${if (batteryIgnored) "✅ 已忽略" else "⚠️ 未忽略(可能被限制)"}")
-            appendLine("───────────────────")
-            appendLine("设备：${Build.MANUFACTURER} ${Build.MODEL}")
-            appendLine("系统：Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
-        }
-        binding.tvPermissionStatus.text = status
-    }
-
-    // ========================== 设置菜单 ==========================
-
-    private fun showSettingsMenu(anchor: android.view.View) {
-        val popup = PopupMenu(this, anchor)
-        popup.menu.add(0, 1, 0, "通知设置")
-        popup.menu.add(0, 2, 1, "全屏通知权限")
-        popup.menu.add(0, 3, 2, "精确闹钟权限")
-        popup.menu.add(0, 4, 3, "电池优化设置")
-        popup.menu.add(0, 5, 4, "应用详情页")
-
-        popup.setOnMenuItemClickListener { item ->
-            when (item.itemId) {
-                1 -> probeManager.openNotificationSettings()
-                2 -> probeManager.openFullScreenIntentSettings()
-                3 -> probeManager.openExactAlarmSettings()
-                4 -> probeManager.openBatteryOptimizationSettings()
-                5 -> probeManager.openAppDetailSettings()
-            }
-            true
-        }
-        popup.show()
-    }
-
-    // ========================== 日志自动刷新 ==========================
-
-    private fun setupLogRefresh() {
-        ProbeLogStore.onLogChanged = {
-            runOnUiThread {
-                binding.tvLog.text = ProbeLogStore.getAllLogs()
-                (binding.tvLog.parent.parent as? android.widget.ScrollView)?.post {
-                    (binding.tvLog.parent.parent as? android.widget.ScrollView)
-                        ?.fullScroll(android.view.View.FOCUS_DOWN)
+    @SuppressLint("BatteryLife")
+    private fun requestIgnoreBatteryOptimization() {
+        try {
+            val pm = getSystemService(POWER_SERVICE) as PowerManager
+            if (!pm.isIgnoringBatteryOptimizations(packageName)) {
+                val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                    data = Uri.parse("package:$packageName")
                 }
+                startActivity(intent)
             }
-        }
+        } catch (_: Exception) {}
     }
 }

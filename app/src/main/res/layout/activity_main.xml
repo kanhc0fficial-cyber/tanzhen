@@ -62,11 +62,11 @@
             android:layout_marginVertical="10dp"
             android:background="#CCCCCC" />
 
-        <!-- ====== 测试按钮区 ====== -->
+        <!-- ====== 四层独立测试 ====== -->
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="🔔 四种通知模式测试"
+            android:text="🔬 四层隔离测试（30秒后触发，逐层排查）"
             android:textSize="16sp"
             android:textStyle="bold" />
 
@@ -74,40 +74,40 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:text="模式③④为锁屏核心测试：点击后按Home并锁屏，30秒后触发"
+            android:text="每层只测一件事，按顺序通过后再测下一层"
             android:textColor="#666666"
             android:textSize="12sp" />
 
         <Button
-            android:id="@+id/btnTest1Normal"
+            android:id="@+id/btnTest1Receiver"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="① 普通高优先级横幅（即时）"
+            android:text="① 息屏 Alarm（只写日志，不启动服务）"
             android:textAllCaps="false" />
 
         <Button
-            android:id="@+id/btnTest2Call"
+            android:id="@+id/btnTest2Fgs"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="② CallStyle 来电通知（即时）"
+            android:text="② 前台服务（只发通知，不播放音频）"
             android:textAllCaps="false" />
 
         <Button
-            android:id="@+id/btnTest3FullScreenCall"
+            android:id="@+id/btnTest3Audio"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="③ 全屏来电 (30秒后触发 · 锁屏测试)"
+            android:text="③ 音频播放（内置 ToneGenerator 响铃）"
             android:textAllCaps="false" />
 
         <Button
-            android:id="@+id/btnTest4AlarmFull"
+            android:id="@+id/btnTest4FullScreen"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="④ 闹钟式全屏 (30秒后触发 · 锁屏测试)"
+            android:text="④ 全屏界面（fullScreenIntent + 响铃 + 震动）"
             android:textAllCaps="false" />
 
         <!-- ====== 分隔线 ====== -->
@@ -127,7 +127,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="📝 测试日志"
+                android:text="📝 测试日志（含磁盘持久化）"
                 android:textSize="16sp"
                 android:textStyle="bold" />
 

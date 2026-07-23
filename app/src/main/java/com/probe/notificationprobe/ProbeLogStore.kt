@@ -35,8 +35,9 @@ object ProbeLogStore {
     /** 回调：日志变更时通知 UI 刷新 */
     var onLogChanged: (() -> Unit)? = null
 
-    /** 初始化，传入 Application Context */
+    /** 初始化，传入 Application Context（幂等：重复调用不重复加载） */
     fun init(context: Context) {
+        if (logFile != null) return // 已初始化，跳过
         logFile = File(context.filesDir, LOG_FILE_NAME)
         // 启动时加载磁盘日志到内存
         loadFromDisk()
