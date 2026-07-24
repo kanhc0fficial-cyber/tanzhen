@@ -188,6 +188,63 @@
             android:text="保存电脑端地址"
             android:textAllCaps="false" />
 
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="阶段三控制 WebSocket（Tailscale 地址）"
+            android:textSize="13sp" />
+
+        <EditText
+            android:id="@+id/etControlEndpoint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="ws://100.x.y.z:7861/ws/android"
+            android:inputType="textUri"
+            android:singleLine="true"
+            android:textSize="12sp" />
+
+        <EditText
+            android:id="@+id/etControlToken"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="控制令牌（与电脑 CALL_CONTROL_TOKEN 相同）"
+            android:inputType="textPassword"
+            android:singleLine="true"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btnSaveControlEndpoint"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="保存控制地址和令牌"
+            android:textAllCaps="false" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnStartControlService"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:text="启动远程来电"
+                android:textAllCaps="false" />
+
+            <Button
+                android:id="@+id/btnStopControlService"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1"
+                android:text="停止远程来电"
+                android:textAllCaps="false" />
+        </LinearLayout>
+
         <!-- ====== 分隔线 ====== -->
         <View
             android:layout_width="match_parent"

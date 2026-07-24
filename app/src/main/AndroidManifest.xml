@@ -15,6 +15,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- WebRTC NetworkMonitor needs this to inspect the active network. -->
@@ -80,6 +82,13 @@
             android:name=".AiCallSessionService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
+
+        <!-- Stage 3: low-frequency Tailscale/WebSocket incoming-call channel. -->
+        <service
+            android:name=".RemoteCallControlService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice"
+            android:stopWithTask="false" />
 
         <!-- Level 5: 系统管理的 Telecom 来电服务。不会启动本应用的全屏 Activity。 -->
         <service

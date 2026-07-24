@@ -90,7 +90,7 @@ class DashScopeParaformerSTT(FrameProcessor):
         api_key: str,
         model: str = "paraformer-realtime-v2",
         websocket_url: str | None = None,
-        max_sentence_silence_ms: int = 400,
+        max_sentence_silence_ms: int = 1200,
         recognition_factory: Callable[..., Any] | None = None,
         **kwargs,
     ):

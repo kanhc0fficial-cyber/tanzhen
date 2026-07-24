@@ -19,7 +19,12 @@ class ProbeConnectionService : ConnectionService() {
         )
         ProbeLogStore.log("L5_ON_CREATE_INCOMING_CONNECTION", "callId=$callId")
         return ProbeConnection(applicationContext, callId, callerName, callerAddress).apply {
-            setRinging()
+            if (acceptedByRegistry) {
+                setRinging()
+            } else {
+                setDisconnected(DisconnectCause(DisconnectCause.CANCELED, "来电已取消或过期"))
+                destroy()
+            }
         }
     }
 

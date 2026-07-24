@@ -60,12 +60,36 @@ class MainActivity : AppCompatActivity() {
         tvPermissionStatus = findViewById(R.id.tvPermissionStatus)
         tvLog = findViewById(R.id.tvLog)
         val endpointInput = findViewById<EditText>(R.id.etPipecatEndpoint)
+        val controlEndpointInput = findViewById<EditText>(R.id.etControlEndpoint)
+        val controlTokenInput = findViewById<EditText>(R.id.etControlToken)
         endpointInput.setText(AiCallSettings.endpoint(this))
+        controlEndpointInput.setText(AiCallSettings.controlEndpoint(this))
+        controlTokenInput.setText(AiCallSettings.controlToken(this))
         findViewById<Button>(R.id.btnSavePipecatEndpoint).setOnClickListener {
             AiCallSettings.saveEndpoint(this, endpointInput.text.toString())
             val valid = AiCallSettings.hasValidEndpoint(this)
             Toast.makeText(this, if (valid) "电脑端地址已保存" else "地址须为 http(s)://主机:端口/api/offer", Toast.LENGTH_LONG).show()
             refreshStatus()
+        }
+        findViewById<Button>(R.id.btnSaveControlEndpoint).setOnClickListener {
+            AiCallSettings.saveControl(this, controlEndpointInput.text.toString(), controlTokenInput.text.toString())
+            val valid = AiCallSettings.hasValidControlEndpoint(this)
+            Toast.makeText(this, if (valid) "远程控制地址已保存" else "地址须为 ws(s)://主机:端口/ws/android", Toast.LENGTH_LONG).show()
+            refreshStatus()
+        }
+        findViewById<Button>(R.id.btnStartControlService).setOnClickListener {
+            AiCallSettings.saveControl(this, controlEndpointInput.text.toString(), controlTokenInput.text.toString())
+            if (!AiCallSettings.hasValidControlEndpoint(this)) {
+                Toast.makeText(this, "请先填写有效的控制 WebSocket 地址", Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
+            RemoteCallControlService.start(this)
+            Toast.makeText(this, "远程来电前台服务已启动", Toast.LENGTH_SHORT).show()
+            refreshStatus()
+        }
+        findViewById<Button>(R.id.btnStopControlService).setOnClickListener {
+            RemoteCallControlService.stop(this)
+            Toast.makeText(this, "远程来电服务已停止", Toast.LENGTH_SHORT).show()
         }
 
         findViewById<Button>(R.id.btnRegisterTelecomAccount).setOnClickListener {
@@ -159,6 +183,7 @@ class MainActivity : AppCompatActivity() {
         val telecomStatus = telecomAccountManager.getAccountStatus()
         val microphoneOk = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
         val endpointOk = AiCallSettings.hasValidEndpoint(this)
+        val controlEndpointOk = AiCallSettings.hasValidControlEndpoint(this)
 
         val statusText = buildString {
             append(if (notifOk) "✅ 通知权限" else "❌ 通知权限")
@@ -168,6 +193,7 @@ class MainActivity : AppCompatActivity() {
             append("  已启用：${if (telecomStatus.enabled) "是" else "否"}")
             append("  Telecom 允许新来电：${telecomStatus.incomingCallPermitted?.let { if (it) "是" else "否" } ?: "API < 31"}")
             append("\nAI 通话麦克风：${if (microphoneOk) "✅" else "❌"}  电脑端地址：${if (endpointOk) "✅" else "❌"}")
+            append("  远程控制地址：${if (controlEndpointOk) "✅" else "❌"}")
         }
         tvPermissionStatus.text = statusText
     }

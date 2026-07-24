@@ -48,4 +48,5 @@ dependencies {
     // 1.1.x keeps compatibility with the project's Android 35 / AGP 8.7 toolchain.
     // Upgrade this together with compileSdk and AGP when Android 36 is adopted.
     implementation("ai.pipecat:small-webrtc-transport:1.1.0")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
 }

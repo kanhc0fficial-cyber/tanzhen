@@ -21,6 +21,7 @@ import android.os.Looper
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Owns exactly one Pipecat connection for a Telecom call. It deliberately never invokes
@@ -28,7 +29,7 @@ import androidx.core.content.ContextCompat
  */
 class AiCallSessionService : Service() {
     interface SessionCallback {
-        fun onConnected()
+        fun onTransportConnected()
         fun onFailed(reason: String)
     }
 
@@ -37,6 +38,10 @@ class AiCallSessionService : Service() {
     private var connected = false
     private var mediaReady = false
     private var microphoneEnabled = true
+    private var connectRequestSettled = true
+    private var stopRequested = false
+    private var connectWatchdog: Runnable? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
@@ -58,12 +63,17 @@ class AiCallSessionService : Service() {
             return
         }
         callId = newCallId
+        connectRequestSettled = false
+        stopRequested = false
         startForeground(NOTIFICATION_ID, createNotification())
+        connectWatchdog = Runnable {
+            if (callId == newCallId && !connected) fail(newCallId, "WebRTC 连接超时")
+        }.also { mainHandler.postDelayed(it, CONNECT_TIMEOUT_MS) }
         val callbacks = object : PipecatEventCallbacks() {
             override fun onConnected() {
-                if (!connected) {
+                if (callId == newCallId && !stopRequested && !connected) {
                     connected = true
-                    AiCallSessionService.callbacks.remove(newCallId)?.onConnected()
+                    AiCallSessionService.callbacks[newCallId]?.onTransportConnected()
                     // WebRTC must not open AudioRecord while Telecom still considers this
                     // call ringing/dialing: Android will permanently silence that record track.
                     // Give Telecom's setActive() audio-mode transition a short settling window.
@@ -71,7 +81,7 @@ class AiCallSessionService : Service() {
                         if (callId == newCallId && connected) {
                             mediaReady = true
                             client?.enableMic(microphoneEnabled)
-                            ProbeLogStore.log("CALL_MIC_STARTED", "callId=$newCallId enabled=$microphoneEnabled")
+                            ProbeLogStore.log("CALL_MIC_ENABLE_REQUESTED", "callId=$newCallId enabled=$microphoneEnabled")
                         }
                     }, TELECOM_AUDIO_SETTLE_MS)
                 }
@@ -84,7 +94,7 @@ class AiCallSessionService : Service() {
             override fun onBackendError(message: String) = fail(newCallId, message)
 
             override fun onDisconnected() {
-                if (!connected) fail(newCallId, "WebRTC 连接在就绪前断开")
+                fail(newCallId, if (connected) "WebRTC 连接已断开" else "WebRTC 连接在就绪前断开")
             }
         }
         client = PipecatClientSmallWebRTC(
@@ -92,36 +102,96 @@ class AiCallSessionService : Service() {
             PipecatClientOptions(callbacks = callbacks, enableMic = false, enableCam = false),
         )
         val endpoint = AiCallSettings.endpoint(this)
+        val requestData = Value.Object(
+            "callId" to Value.Str(newCallId),
+            "agentSessionId" to Value.Str(RemoteCallRegistry.agentSessionId(newCallId) ?: newCallId),
+        )
         client!!.connect(
             SmallWebRTCTransportConnectParams(
-                webrtcRequestParams = APIRequest(endpoint = endpoint, requestData = Value.Object()),
+                webrtcRequestParams = APIRequest(
+                    endpoint = endpoint,
+                    requestData = requestData,
+                    timeoutMs = API_REQUEST_TIMEOUT_MS,
+                ),
             ),
-        ).withErrorCallback { error -> fail(newCallId, error.toString()) }
+        ).withCallback { result ->
+            mainHandler.post {
+                if (callId != newCallId) return@post
+                connectRequestSettled = true
+                connectWatchdog?.let(mainHandler::removeCallbacks)
+                connectWatchdog = null
+                ProbeLogStore.log(
+                    "CALL_WEBRTC_REQUEST_SETTLED",
+                    "callId=$newCallId ok=${result.ok} stopRequested=$stopRequested",
+                )
+                if (stopRequested) {
+                    completeStop(newCallId)
+                } else {
+                    result.errorOrNull?.let { fail(newCallId, it.toString()) }
+                }
+            }
+        }
         ProbeLogStore.log("CALL_WEBRTC_CONNECTING", "callId=$newCallId endpoint=$endpoint")
     }
 
     private fun fail(failedCallId: String, reason: String) {
         if (callId != failedCallId) return
         callbacks.remove(failedCallId)?.onFailed(reason)
-        stopSession(failedCallId)
+        requestStop(failedCallId)
     }
 
     private fun stopSession(expectedCallId: String?) {
         if (expectedCallId != null && expectedCallId != callId) return
+        requestStop(expectedCallId)
+    }
+
+    /**
+     * Ends the Telecom-facing session immediately, but never destroys WebRTC while the SDK's
+     * non-cancellable HTTP negotiation is still in flight. A late /api/offer response otherwise
+     * races PeerConnection.setRemoteDescription() against disconnect() and crashes native WebRTC.
+     */
+    private fun requestStop(expectedCallId: String?) {
+        val activeCallId = callId ?: return
+        if (expectedCallId != null && expectedCallId != activeCallId) return
+        if (stopRequested) return
+        stopRequested = true
+        connected = false
+        mediaReady = false
+        callbacks.remove(activeCallId)
+        connectWatchdog?.let(mainHandler::removeCallbacks)
+        connectWatchdog = null
+        if (!connectRequestSettled) {
+            ProbeLogStore.log("CALL_WEBRTC_DRAINING", "callId=$activeCallId waitingForConnectRequest=true")
+            return
+        }
+        completeStop(activeCallId)
+    }
+
+    private fun completeStop(expectedCallId: String) {
+        if (callId != expectedCallId || !connectRequestSettled) return
         client?.disconnect()
         client = null
         connected = false
         mediaReady = false
         microphoneEnabled = true
-        callId?.let { callbacks.remove(it) }
+        callbacks.remove(expectedCallId)
         callId = null
+        stopRequested = false
+        mainHandler.removeCallbacksAndMessages(null)
+        ProbeLogStore.log("CALL_WEBRTC_RELEASED", "callId=$expectedCallId")
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
     override fun onDestroy() {
-        client?.disconnect()
-        client = null
+        mainHandler.removeCallbacksAndMessages(null)
+        // requestStop() keeps this foreground service alive until connect() settles. If Android
+        // destroys the process independently, native resources die with it; calling disconnect()
+        // here while negotiation is pending would recreate the setRemoteDescription race.
+        if (connectRequestSettled) {
+            client?.disconnect()
+            client = null
+        }
         super.onDestroy()
     }
 
@@ -143,7 +213,9 @@ class AiCallSessionService : Service() {
         private const val EXTRA_CALL_ID = "call_id"
         private const val EXTRA_MIC_ENABLED = "mic_enabled"
         private const val TELECOM_AUDIO_SETTLE_MS = 500L
-        private val callbacks = mutableMapOf<String, SessionCallback>()
+        private const val API_REQUEST_TIMEOUT_MS = 10_000L
+        private const val CONNECT_TIMEOUT_MS = 20_000L
+        private val callbacks = ConcurrentHashMap<String, SessionCallback>()
 
         fun start(context: Context, callId: String, callback: SessionCallback) {
             callbacks[callId] = callback
@@ -155,6 +227,7 @@ class AiCallSessionService : Service() {
         }
 
         fun stop(context: Context, callId: String) {
+            if (!callbacks.containsKey(callId)) return
             context.startService(Intent(context, AiCallSessionService::class.java).apply {
                 action = ACTION_STOP
                 putExtra(EXTRA_CALL_ID, callId)
@@ -162,6 +235,7 @@ class AiCallSessionService : Service() {
         }
 
         fun setMicrophoneEnabled(context: Context, callId: String, enabled: Boolean) {
+            if (!callbacks.containsKey(callId)) return
             context.startService(Intent(context, AiCallSessionService::class.java).apply {
                 action = ACTION_SET_MIC
                 putExtra(EXTRA_CALL_ID, callId)

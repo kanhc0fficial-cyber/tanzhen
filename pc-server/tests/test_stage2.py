@@ -2,8 +2,14 @@ from __future__ import annotations
 
 import asyncio
 import os
+import subprocess
+import sys
 import unittest
+from pathlib import Path
 from unittest.mock import patch
+
+# Prevent Pipecat's import-time NLTK downloader from reaching the network in tests.
+os.environ.setdefault("NLTK_DATA", str(Path(__file__).parents[1] / "nltk_data"))
 
 import aiohttp
 from pipecat.frames.frames import (
@@ -55,6 +61,7 @@ class FakeRecognitionResult:
 
 class FakeRecognition:
     def __init__(self, **kwargs):
+        self.kwargs = kwargs
         self.callback = kwargs["callback"]
         self.sent: list[bytes] = []
         self.stopped = False
@@ -133,6 +140,24 @@ class BlockingAgentBridge:
 
 
 class Stage2Tests(unittest.IsolatedAsyncioTestCase):
+    def test_ai_call_bot_uses_bundled_nltk_data(self):
+        env = os.environ.copy()
+        env.pop("NLTK_DATA", None)
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import ai_call_bot",
+            ],
+            cwd=Path(__file__).parents[1],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("Error loading punkt_tab", result.stderr)
+
     async def test_minimax_tts_adapter_does_not_append_legacy_group_id(self):
         async with aiohttp.ClientSession() as session:
             service = MiniMaxMainlandHttpTTSService(
@@ -173,6 +198,7 @@ class Stage2Tests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any(isinstance(frame, InterruptionFrame) for frame in up))
         self.assertEqual(len(instances[0].sent), 1)
         self.assertTrue(instances[0].stopped)
+        self.assertEqual(1200, instances[0].kwargs["max_sentence_silence"])
 
     async def test_existing_agent_processor_streams_only_final_transcript(self):
         processor = ExistingAgentProcessor(bridge=StaticAgentBridge(), call_id="call-test")
@@ -219,7 +245,7 @@ class Stage2Tests(unittest.IsolatedAsyncioTestCase):
         await chunker.handle_interruption()
         self.assertIsNone(await chunker.flush())
 
-    async def test_minimax_bridge_streams_commits_history_and_disables_thinking(self):
+    async def test_minimax_bridge_streams_commits_history_and_enables_adaptive_thinking(self):
         stream = FakeStream(["你好", "。"])
         client = FakeClient(stream)
         bridge = MiniMaxAgentBridge(api_key="test", client=client)
@@ -230,7 +256,7 @@ class Stage2Tests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(client.chat.completions.last_request["model"], "MiniMax-M3")
         self.assertEqual(
             client.chat.completions.last_request["extra_body"],
-            {"thinking": {"type": "disabled"}},
+            {"thinking": {"type": "adaptive"}},
         )
 
     async def test_minimax_bridge_honors_cancellation_without_history(self):
@@ -259,6 +285,39 @@ class Stage2Tests(unittest.IsolatedAsyncioTestCase):
         # Explicit empty process variables take precedence over the Windows registry fallback.
         with patch.dict(os.environ, {name: "" for name in names}, clear=False):
             with self.assertRaisesRegex(RuntimeError, "DASHSCOPE_API_KEY.*MINIMAX_API_KEY"):
+                Stage2Config.from_env()
+
+    def test_config_reads_tts_speed_and_volume(self):
+        values = {
+            "DASHSCOPE_API_KEY": "dash-test",
+            "MINIMAX_API_KEY": "minimax-test",
+            "DASHSCOPE_MAX_SENTENCE_SILENCE_MS": "1500",
+            "MINIMAX_SPEED": "1.35",
+            "MINIMAX_VOLUME": "7.5",
+            "MINIMAX_EMOTION": "calm",
+            "MINIMAX_THINKING_TYPE": "disabled",
+            "AI_CALL_GREETING": "连接成功，请讲话。",
+            "AI_CALL_GREETING_DELAY_SECONDS": "1.25",
+        }
+        with patch.dict(os.environ, values, clear=False):
+            config = Stage2Config.from_env()
+        self.assertEqual(1.35, config.minimax_speed)
+        self.assertEqual(1500, config.dashscope_max_sentence_silence_ms)
+        self.assertEqual(7.5, config.minimax_volume)
+        self.assertEqual("calm", config.minimax_emotion)
+        self.assertEqual("disabled", config.minimax_thinking_type)
+        self.assertEqual("连接成功，请讲话。", config.ai_call_greeting)
+        self.assertEqual(1.25, config.ai_call_greeting_delay_seconds)
+
+    def test_config_rejects_out_of_range_tts_values(self):
+        values = {
+            "DASHSCOPE_API_KEY": "dash-test",
+            "MINIMAX_API_KEY": "minimax-test",
+            "MINIMAX_SPEED": "2.1",
+            "MINIMAX_VOLUME": "5.0",
+        }
+        with patch.dict(os.environ, values, clear=False):
+            with self.assertRaisesRegex(RuntimeError, "MINIMAX_SPEED"):
                 Stage2Config.from_env()
 
 

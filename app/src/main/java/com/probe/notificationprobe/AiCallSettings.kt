@@ -6,6 +6,8 @@ import android.content.Context
 object AiCallSettings {
     private const val PREFERENCES = "ai_call_settings"
     private const val KEY_ENDPOINT = "offer_endpoint"
+    private const val KEY_CONTROL_ENDPOINT = "control_endpoint"
+    private const val KEY_CONTROL_TOKEN = "control_token"
 
     fun endpoint(context: Context): String =
         context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
@@ -24,5 +26,30 @@ object AiCallSettings {
         val value = endpoint(context)
         return (value.startsWith("http://") || value.startsWith("https://")) &&
             value.endsWith("/api/offer")
+    }
+
+    fun controlEndpoint(context: Context): String =
+        context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+            .getString(KEY_CONTROL_ENDPOINT, "")
+            .orEmpty()
+            .trim()
+
+    fun controlToken(context: Context): String =
+        context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+            .getString(KEY_CONTROL_TOKEN, "")
+            .orEmpty()
+
+    fun saveControl(context: Context, endpoint: String, token: String) {
+        context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_CONTROL_ENDPOINT, endpoint.trim().trimEnd('/'))
+            .putString(KEY_CONTROL_TOKEN, token.trim())
+            .apply()
+    }
+
+    fun hasValidControlEndpoint(context: Context): Boolean {
+        val value = controlEndpoint(context)
+        return (value.startsWith("ws://") || value.startsWith("wss://")) &&
+            value.endsWith("/ws/android")
     }
 }

@@ -44,10 +44,12 @@ class MiniMaxAgentBridge:
         model: str = "MiniMax-M3",
         base_url: str = "https://api.minimaxi.com/v1",
         system_prompt: str | None = None,
+        thinking_type: str = "adaptive",
         client: AsyncOpenAI | None = None,
     ):
         self._client = client or AsyncOpenAI(api_key=api_key, base_url=base_url)
         self._model = model
+        self._thinking_type = thinking_type
         self._system_prompt = system_prompt or (
             "你是电话中的 AI 助手。回答自然、简洁、准确。"
             "你的回答会被直接朗读，因此不要使用 Markdown、项目符号、表格、链接或表情。"
@@ -69,9 +71,10 @@ class MiniMaxAgentBridge:
             model=self._model,
             messages=messages,
             stream=True,
-            # M3 enables reasoning by default. Telephone output must contain
-            # only the final answer, never <think> content.
-            extra_body={"thinking": {"type": "disabled"}},
+            # MiniMax-M3 exposes adaptive thinking in the normal content stream,
+            # including its <think> section. The phone intentionally speaks the
+            # complete public model output when adaptive mode is configured.
+            extra_body={"thinking": {"type": self._thinking_type}},
         )
         complete: list[str] = []
         try:

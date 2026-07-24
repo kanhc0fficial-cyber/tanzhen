@@ -1,4 +1,4 @@
-# 电脑端 AI 电话（阶段二）
+# 电脑端 AI 电话（阶段二 + 阶段三）
 
 当前电脑端已经从阶段一回声测试升级为以下管线：
 
@@ -12,7 +12,8 @@
 → 手机播放
 ```
 
-这里只实现阶段二，没有加入远程来电控制、Tailscale 控制通道、字幕或自定义 UI。
+阶段二语音管线保持不变；阶段三另设一个控制进程，通过 Tailscale 向 Android
+前台服务推送系统来电。字幕和自定义 UI 尚未加入。
 
 ## 配置
 
@@ -72,6 +73,54 @@ http://电脑局域网或Tailscale地址:7860/api/offer
 
 阶段一回声程序 `echo_bot.py` 仍保留，仅用于定位 WebRTC 音频问题；正常 AI 通话请启动 `ai_call_bot.py`。
 
+## 启动远程来电控制（阶段三）
+
+在 `.env` 中设置一段足够长的随机令牌：
+
+```text
+CALL_CONTROL_TOKEN=请替换为随机长字符串
+CALL_CONTROL_PORT=7861
+```
+
+另开一个 PowerShell 窗口启动控制服务：
+
+```powershell
+cd pc-server
+.\.venv\Scripts\Activate.ps1
+python call_control_server.py
+```
+
+Android 主界面填写并保存：
+
+```text
+Pipecat: http://电脑的Tailscale-IP:7860/api/offer
+控制通道: ws://电脑的Tailscale-IP:7861/ws/android
+控制令牌: 与 CALL_CONTROL_TOKEN 相同
+```
+
+点击“启动远程来电”。常驻通知显示“远程 AI 来电已就绪”后，电脑端拨号：
+
+```powershell
+$headers = @{ Authorization = "Bearer $env:CALL_CONTROL_TOKEN" }
+$body = @{ callerName = "AI 助手"; ttlSeconds = 45 } | ConvertTo-Json
+$call = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:7861/calls -Headers $headers -ContentType application/json -Body $body
+$call
+```
+
+取消仍在响铃的来电：
+
+```powershell
+Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:7861/calls/$($call.callId)/cancel" -Headers $headers
+```
+
+控制 API 还提供 `POST /calls/{callId}/answer`、`POST /calls/{callId}/hangup`
+和只读的 `GET /calls/{callId}`。Android 会通过同一 WebSocket 自动上报接听、
+拒接、连接成功、失败和挂断。服务重连时会重发尚未过期的响铃来电，手机端用
+持久化 `callId` 集合去重；控制服务重启后也会明确结束手机上遗留的通话。
+
+第一版仍需用户至少手动启动一次 Android 前台服务。HyperOS 上同时建议开启
+自启动、后台无限制、锁定后台并忽略电池优化；厂商推送不在本阶段范围内。
+
 ## Agent 接口
 
 仓库里没有原电脑 Agent 的实现，因此默认桥直接调用 MiniMax-M3。真正的桌面 Agent 只需实现：
@@ -99,7 +148,7 @@ Paraformer 返回本轮第一个临时识别结果时，管线会广播打断：
 ## 本地验证
 
 ```powershell
-python -m compileall -q ai_call_bot.py asr_test.py stage2 tests
+python -m compileall -q ai_call_bot.py asr_test.py call_control_server.py stage2 stage3 tests
 python -m unittest discover -v
 ```
 
