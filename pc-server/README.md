@@ -5,7 +5,7 @@
 ```text
 手机 16 kHz 单声道 PCM
 → DashScope paraformer-realtime-v2
-→ ExistingAgentProcessor / DeepSeek 流式输出
+→ ExistingAgentProcessor / MiniMax-M3 流式输出
 → 15～50 字中文文本分段
 → MiniMax HTTP 流式 TTS
 → SmallWebRTC
@@ -30,10 +30,9 @@ pip install -r requirements.txt
 ```text
 DASHSCOPE_API_KEY
 MINIMAX_API_KEY
-DEEPSEEK_API_KEY
 ```
 
-现有的 `CLAUDE_CODE_DEEPSEEK_API_KEY` 也会自动作为 DeepSeek Key 使用。可选配置见 `.env.example`。当前 MiniMax 中国大陆 HTTP API 不要求 Group ID；为了兼容 Pipecat 1.6 的构造参数，代码仍接受可选的 `MINIMAX_GROUP_ID`。
+同一个 `MINIMAX_API_KEY` 同时用于 MiniMax-M3 文本模型和 MiniMax 语音合成。M3 显式关闭 thinking，避免思考内容进入电话朗读。可选配置见 `.env.example`。当前 MiniMax 中国大陆 HTTP API 不要求 Group ID；项目包含一个 Pipecat 1.6 兼容适配，避免旧 SDK 自动追加空的 `GroupId` 查询参数。
 
 如果已获得阿里云百炼业务空间 ID，建议额外设置专属地址：
 
@@ -75,7 +74,7 @@ http://电脑局域网或Tailscale地址:7860/api/offer
 
 ## Agent 接口
 
-仓库里没有原电脑 Agent 的实现，因此默认桥直接调用 DeepSeek。真正的桌面 Agent 只需实现：
+仓库里没有原电脑 Agent 的实现，因此默认桥直接调用 MiniMax-M3。真正的桌面 Agent 只需实现：
 
 ```python
 async def stream_reply(user_text: str, call_id: str, cancel_event):
@@ -83,7 +82,7 @@ async def stream_reply(user_text: str, call_id: str, cancel_event):
     yield "第二段文本"
 ```
 
-然后用 `CallableAgentBridge` 包装并替换 `ai_call_bot.py` 中的 `DeepSeekAgentBridge`。这样数据库、工具调用仍归原 Agent，Pipecat 只处理语音管线。
+然后用 `CallableAgentBridge` 包装并替换 `ai_call_bot.py` 中的 `MiniMaxAgentBridge`。这样数据库、工具调用仍归原 Agent，Pipecat 只处理语音管线。
 
 ## 打断行为
 
@@ -104,4 +103,4 @@ python -m compileall -q ai_call_bot.py asr_test.py stage2 tests
 python -m unittest discover -v
 ```
 
-测试覆盖临时/最终 ASR 结果区分、中文顺序分段、DeepSeek 流式输出、取消不写入历史、最终文本触发 Agent，以及打断取消运行中的 Agent。
+测试覆盖临时/最终 ASR 结果区分、中文顺序分段、MiniMax-M3 流式输出与 thinking 关闭参数、取消不写入历史、最终文本触发 Agent，以及打断取消运行中的 Agent。

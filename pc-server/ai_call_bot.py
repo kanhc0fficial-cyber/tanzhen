@@ -11,7 +11,6 @@ from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker
 from pipecat.processors.aggregators.llm_text_processor import LLMTextProcessor
 from pipecat.runner.types import RunnerArguments
-from pipecat.services.minimax.tts import MiniMaxHttpTTSService
 from pipecat.transports.base_transport import TransportParams
 from pipecat.transports.smallwebrtc.connection import SmallWebRTCConnection
 from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
@@ -19,7 +18,8 @@ from pipecat.workers.runner import WorkerRunner
 
 from stage2.config import Stage2Config
 from stage2.dashscope_stt import DashScopeParaformerSTT
-from stage2.existing_agent_bridge import DeepSeekAgentBridge, ExistingAgentProcessor
+from stage2.existing_agent_bridge import ExistingAgentProcessor, MiniMaxAgentBridge
+from stage2.minimax_tts import MiniMaxMainlandHttpTTSService
 from stage2.text_chunker import ChineseTTSChunker
 
 load_dotenv()
@@ -49,23 +49,22 @@ async def bot(runner_args: RunnerArguments):
         )
         agent = ExistingAgentProcessor(
             call_id=call_id,
-            bridge=DeepSeekAgentBridge(
-                api_key=config.deepseek_api_key,
-                model=config.deepseek_model,
-                base_url=config.deepseek_base_url,
+            bridge=MiniMaxAgentBridge(
+                api_key=config.minimax_api_key,
+                model=config.minimax_llm_model,
+                base_url=config.minimax_llm_base_url,
             ),
         )
         text_chunker = LLMTextProcessor(
             text_aggregator=ChineseTTSChunker(min_chars=15, max_chars=50)
         )
-        tts = MiniMaxHttpTTSService(
+        tts = MiniMaxMainlandHttpTTSService(
             api_key=config.minimax_api_key,
-            group_id=config.minimax_group_id,
             base_url=config.minimax_base_url,
             aiohttp_session=http_session,
             sample_rate=24_000,
             stream=True,
-            settings=MiniMaxHttpTTSService.Settings(
+            settings=MiniMaxMainlandHttpTTSService.Settings(
                 model=config.minimax_model,
                 voice=config.minimax_voice_id,
                 speed=1.0,

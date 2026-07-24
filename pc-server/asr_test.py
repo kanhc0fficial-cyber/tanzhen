@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import argparse
-import os
 import time
 import wave
 
 import dashscope
 from dashscope.audio.asr import Recognition, RecognitionCallback, RecognitionResult
 from dotenv import load_dotenv
+from stage2.config import _read_env
 
 PACKET_BYTES = 3200  # 100 ms of 16 kHz, mono, signed 16-bit PCM
 
@@ -54,11 +54,11 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    api_key = os.getenv("DASHSCOPE_API_KEY", "").strip()
+    api_key = _read_env("DASHSCOPE_API_KEY")
     if not api_key:
         raise SystemExit("DASHSCOPE_API_KEY is missing")
     dashscope.api_key = api_key
-    websocket_url = os.getenv("DASHSCOPE_WEBSOCKET_URL")
+    websocket_url = _read_env("DASHSCOPE_WEBSOCKET_URL")
     if websocket_url:
         dashscope.base_websocket_api_url = websocket_url
 
@@ -70,7 +70,7 @@ def main() -> None:
 
     callback = Callback()
     recognition = Recognition(
-        model=os.getenv("DASHSCOPE_MODEL", "paraformer-realtime-v2"),
+        model=_read_env("DASHSCOPE_MODEL", "paraformer-realtime-v2"),
         format="pcm",
         sample_rate=16_000,
         language_hints=["zh", "en"],

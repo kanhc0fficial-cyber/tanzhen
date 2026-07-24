@@ -5,6 +5,7 @@ import os
 import unittest
 from unittest.mock import patch
 
+import aiohttp
 from pipecat.frames.frames import (
     InputAudioRawFrame,
     InterimTranscriptionFrame,
@@ -21,7 +22,8 @@ from pipecat.utils.time import time_now_iso8601
 
 from stage2.config import Stage2Config
 from stage2.dashscope_stt import DashScopeParaformerSTT, PACKET_BYTES, parse_recognition_result
-from stage2.existing_agent_bridge import DeepSeekAgentBridge, ExistingAgentProcessor
+from stage2.existing_agent_bridge import ExistingAgentProcessor, MiniMaxAgentBridge
+from stage2.minimax_tts import MiniMaxMainlandHttpTTSService
 from stage2.text_chunker import ChineseTTSChunker
 
 
@@ -98,8 +100,10 @@ class FakeStream:
 class FakeCompletions:
     def __init__(self, stream: FakeStream):
         self.stream = stream
+        self.last_request = None
 
-    async def create(self, **_kwargs):
+    async def create(self, **kwargs):
+        self.last_request = kwargs
         return self.stream
 
 
@@ -129,6 +133,16 @@ class BlockingAgentBridge:
 
 
 class Stage2Tests(unittest.IsolatedAsyncioTestCase):
+    async def test_minimax_tts_adapter_does_not_append_legacy_group_id(self):
+        async with aiohttp.ClientSession() as session:
+            service = MiniMaxMainlandHttpTTSService(
+                api_key="test",
+                base_url="https://api.minimaxi.com/v1/t2a_v2",
+                aiohttp_session=session,
+            )
+            self.assertEqual(service._base_url, "https://api.minimaxi.com/v1/t2a_v2")
+            await service.cleanup()
+
     async def test_asr_processor_batches_pcm_and_emits_turn_frames(self):
         instances: list[FakeRecognition] = []
 
@@ -205,17 +219,23 @@ class Stage2Tests(unittest.IsolatedAsyncioTestCase):
         await chunker.handle_interruption()
         self.assertIsNone(await chunker.flush())
 
-    async def test_deepseek_bridge_streams_and_commits_history(self):
+    async def test_minimax_bridge_streams_commits_history_and_disables_thinking(self):
         stream = FakeStream(["你好", "。"])
-        bridge = DeepSeekAgentBridge(api_key="test", client=FakeClient(stream))
+        client = FakeClient(stream)
+        bridge = MiniMaxAgentBridge(api_key="test", client=client)
         output = [part async for part in bridge.stream_reply("在吗", "call-1", asyncio.Event())]
         self.assertEqual(output, ["你好", "。"])
         self.assertTrue(stream.closed)
         self.assertEqual(bridge._history[-1]["content"], "你好。")
+        self.assertEqual(client.chat.completions.last_request["model"], "MiniMax-M3")
+        self.assertEqual(
+            client.chat.completions.last_request["extra_body"],
+            {"thinking": {"type": "disabled"}},
+        )
 
-    async def test_deepseek_bridge_honors_cancellation_without_history(self):
+    async def test_minimax_bridge_honors_cancellation_without_history(self):
         stream = FakeStream(["不应输出"])
-        bridge = DeepSeekAgentBridge(api_key="test", client=FakeClient(stream))
+        bridge = MiniMaxAgentBridge(api_key="test", client=FakeClient(stream))
         cancelled = asyncio.Event()
         cancelled.set()
         with self.assertRaises(asyncio.CancelledError):
@@ -235,8 +255,6 @@ class Stage2Tests(unittest.IsolatedAsyncioTestCase):
         names = [
             "DASHSCOPE_API_KEY",
             "MINIMAX_API_KEY",
-            "DEEPSEEK_API_KEY",
-            "CLAUDE_CODE_DEEPSEEK_API_KEY",
         ]
         # Explicit empty process variables take precedence over the Windows registry fallback.
         with patch.dict(os.environ, {name: "" for name in names}, clear=False):

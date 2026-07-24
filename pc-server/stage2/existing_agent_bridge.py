@@ -30,8 +30,8 @@ class AgentBridge(Protocol):
     ) -> AsyncIterator[str]: ...
 
 
-class DeepSeekAgentBridge:
-    """Default bridge using DeepSeek's OpenAI-compatible streaming endpoint.
+class MiniMaxAgentBridge:
+    """Default bridge using MiniMax's OpenAI-compatible streaming endpoint.
 
     Replace this object with the existing desktop agent's implementation of the
     same ``stream_reply`` contract to retain its database and tool execution.
@@ -41,8 +41,8 @@ class DeepSeekAgentBridge:
         self,
         *,
         api_key: str,
-        model: str = "deepseek-chat",
-        base_url: str = "https://api.deepseek.com/v1",
+        model: str = "MiniMax-M3",
+        base_url: str = "https://api.minimaxi.com/v1",
         system_prompt: str | None = None,
         client: AsyncOpenAI | None = None,
     ):
@@ -69,6 +69,9 @@ class DeepSeekAgentBridge:
             model=self._model,
             messages=messages,
             stream=True,
+            # M3 enables reasoning by default. Telephone output must contain
+            # only the final answer, never <think> content.
+            extra_body={"thinking": {"type": "disabled"}},
         )
         complete: list[str] = []
         try:
