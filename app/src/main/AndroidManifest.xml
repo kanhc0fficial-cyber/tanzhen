@@ -14,12 +14,22 @@
     <!-- 前台服务权限 (铃声服务需要) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- WebRTC NetworkMonitor needs this to inspect the active network. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- 震动 -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- 唤醒锁 -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!-- HyperOS 查询并管理本应用自己的 Telecom 来电所需；不启用 SELF_MANAGED capability。 -->
+    <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
 
     <!-- 忽略电池优化 -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
@@ -30,6 +40,7 @@
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
+        android:usesCleartextTraffic="true"
         android:theme="@style/Theme.NotificationProbe"
         tools:targetApi="35">
 
@@ -66,6 +77,29 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
+        <!-- 接听后的 WebRTC 会话。Telecom 继续负责来电 UI 和音频路由。 -->
+        <service
+            android:name=".AiCallSessionService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
+        <!-- Stage 3: low-frequency Tailscale/WebSocket incoming-call channel. -->
+        <service
+            android:name=".RemoteCallControlService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice"
+            android:stopWithTask="false" />
+
+        <!-- Level 5: 系统管理的 Telecom 来电服务。不会启动本应用的全屏 Activity。 -->
+        <service
+            android:name=".ProbeConnectionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_TELECOM_CONNECTION_SERVICE">
+            <intent-filter>
+                <action android:name="android.telecom.ConnectionService" />
+            </intent-filter>
+        </service>
+
         <!-- 闹钟定时触发 Receiver -->
         <receiver
             android:name=".ProbeAlarmReceiver"
@@ -74,6 +108,11 @@
         <!-- 通知按钮动作处理 Receiver -->
         <receiver
             android:name=".ProbeActionReceiver"
+            android:exported="false" />
+
+        <!-- Level 5 的独立定时入口，只负责向 Telecom 报告来电。 -->
+        <receiver
+            android:name=".Level5IncomingCallReceiver"
             android:exported="false" />
 
     </application>

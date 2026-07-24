@@ -13,8 +13,14 @@ class ProbeApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        instance = this
         ProbeLogStore.init(this)
         Log.i("NotificationProbe", "APPLICATION_ON_CREATE ProbeLogStore initialized")
         ProbeLogStore.log("APPLICATION_ON_CREATE", "进程启动，日志系统就绪")
+    }
+
+    companion object {
+        @Volatile var instance: ProbeApplication? = null
+            private set
     }
 }

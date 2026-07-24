@@ -110,6 +110,141 @@
             android:text="④ 全屏界面（fullScreenIntent + 响铃 + 震动）"
             android:textAllCaps="false" />
 
+        <!-- ====== Level 5：系统管理 Telecom ====== -->
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginVertical="10dp"
+            android:background="#CCCCCC" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="☎ Level 5：系统 Telecom 来电（独立实验）"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="先注册并在系统“通话账户”中启用；30 秒后由 Telecom 接管来电界面。"
+            android:textColor="#666666"
+            android:textSize="12sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnRegisterTelecomAccount"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:text="注册账户"
+                android:textAllCaps="false" />
+
+            <Button
+                android:id="@+id/btnOpenPhoneAccounts"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1"
+                android:text="通话账户设置"
+                android:textAllCaps="false" />
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/btnTest5Telecom"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="⑤ 系统 Telecom 本地模拟来电（30 秒后）"
+            android:textAllCaps="false" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="电脑端 Pipecat /api/offer 地址（同 Wi-Fi 或 Tailscale）"
+            android:textSize="13sp" />
+
+        <EditText
+            android:id="@+id/etPipecatEndpoint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="http://192.168.x.x:7860/api/offer"
+            android:inputType="textUri"
+            android:singleLine="true"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btnSavePipecatEndpoint"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="保存电脑端地址"
+            android:textAllCaps="false" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="阶段三控制 WebSocket（Tailscale 地址）"
+            android:textSize="13sp" />
+
+        <EditText
+            android:id="@+id/etControlEndpoint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="ws://100.x.y.z:7861/ws/android"
+            android:inputType="textUri"
+            android:singleLine="true"
+            android:textSize="12sp" />
+
+        <EditText
+            android:id="@+id/etControlToken"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="控制令牌（与电脑 CALL_CONTROL_TOKEN 相同）"
+            android:inputType="textPassword"
+            android:singleLine="true"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btnSaveControlEndpoint"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="保存控制地址和令牌"
+            android:textAllCaps="false" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnStartControlService"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:text="启动远程来电"
+                android:textAllCaps="false" />
+
+            <Button
+                android:id="@+id/btnStopControlService"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1"
+                android:text="停止远程来电"
+                android:textAllCaps="false" />
+        </LinearLayout>
+
         <!-- ====== 分隔线 ====== -->
         <View
             android:layout_width="match_parent"
