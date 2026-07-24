@@ -9,6 +9,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.telecom.TelecomManager
 import android.widget.Button
+import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -33,6 +34,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvPermissionStatus: TextView
     private lateinit var telecomAccountManager: TelecomAccountManager
 
+    private val requestMicrophonePermission = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        refreshStatus()
+        Toast.makeText(this, if (granted) "麦克风权限已授予" else "麦克风权限被拒绝，无法接听 AI 通话", Toast.LENGTH_LONG).show()
+    }
+
     private val requestNotificationPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -51,6 +59,14 @@ class MainActivity : AppCompatActivity() {
 
         tvPermissionStatus = findViewById(R.id.tvPermissionStatus)
         tvLog = findViewById(R.id.tvLog)
+        val endpointInput = findViewById<EditText>(R.id.etPipecatEndpoint)
+        endpointInput.setText(AiCallSettings.endpoint(this))
+        findViewById<Button>(R.id.btnSavePipecatEndpoint).setOnClickListener {
+            AiCallSettings.saveEndpoint(this, endpointInput.text.toString())
+            val valid = AiCallSettings.hasValidEndpoint(this)
+            Toast.makeText(this, if (valid) "电脑端地址已保存" else "地址须为 http(s)://主机:端口/api/offer", Toast.LENGTH_LONG).show()
+            refreshStatus()
+        }
 
         findViewById<Button>(R.id.btnRegisterTelecomAccount).setOnClickListener {
             try {
@@ -119,6 +135,9 @@ class MainActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !probeManager.areNotificationsEnabled()) {
             requestNotificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         }
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestMicrophonePermission.launch(android.Manifest.permission.RECORD_AUDIO)
+        }
 
         // 忽略电池优化
         requestIgnoreBatteryOptimization()
@@ -138,6 +157,8 @@ class MainActivity : AppCompatActivity() {
         val exactAlarmOk = probeManager.canScheduleExactAlarms()
         val fullScreenOk = probeManager.canUseFullScreenIntent()
         val telecomStatus = telecomAccountManager.getAccountStatus()
+        val microphoneOk = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        val endpointOk = AiCallSettings.hasValidEndpoint(this)
 
         val statusText = buildString {
             append(if (notifOk) "✅ 通知权限" else "❌ 通知权限")
@@ -146,6 +167,7 @@ class MainActivity : AppCompatActivity() {
             append("\nLevel 5 账户已注册：${if (telecomStatus.registered) "是" else "否"}")
             append("  已启用：${if (telecomStatus.enabled) "是" else "否"}")
             append("  Telecom 允许新来电：${telecomStatus.incomingCallPermitted?.let { if (it) "是" else "否" } ?: "API < 31"}")
+            append("\nAI 通话麦克风：${if (microphoneOk) "✅" else "❌"}  电脑端地址：${if (endpointOk) "✅" else "❌"}")
         }
         tvPermissionStatus.text = statusText
     }

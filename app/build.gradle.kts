@@ -45,4 +45,7 @@ dependencies {
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.constraintlayout:constraintlayout:2.2.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    // 1.1.x keeps compatibility with the project's Android 35 / AGP 8.7 toolchain.
+    // Upgrade this together with compileSdk and AGP when Android 36 is adopted.
+    implementation("ai.pipecat:small-webrtc-transport:1.1.0")
 }

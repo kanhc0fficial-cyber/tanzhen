@@ -18,7 +18,7 @@ class ProbeConnectionService : ConnectionService() {
             TelecomAccountManager.EXTRA_CALLER_ADDRESS,
         )
         ProbeLogStore.log("L5_ON_CREATE_INCOMING_CONNECTION", "callId=$callId")
-        return ProbeConnection(callId, callerName, callerAddress).apply {
+        return ProbeConnection(applicationContext, callId, callerName, callerAddress).apply {
             setRinging()
         }
     }

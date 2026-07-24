@@ -14,6 +14,11 @@
     <!-- 前台服务权限 (铃声服务需要) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- WebRTC NetworkMonitor needs this to inspect the active network. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- 震动 -->
     <uses-permission android:name="android.permission.VIBRATE" />
@@ -33,6 +38,7 @@
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
+        android:usesCleartextTraffic="true"
         android:theme="@style/Theme.NotificationProbe"
         tools:targetApi="35">
 
@@ -68,6 +74,12 @@
             android:name=".ProbeRingtoneService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+
+        <!-- 接听后的 WebRTC 会话。Telecom 继续负责来电 UI 和音频路由。 -->
+        <service
+            android:name=".AiCallSessionService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
 
         <!-- Level 5: 系统管理的 Telecom 来电服务。不会启动本应用的全屏 Activity。 -->
         <service

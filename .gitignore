@@ -42,3 +42,8 @@ google-services.json
 # OS
 .DS_Store
 Thumbs.db
+
+# PC voice server secrets and local runtime
+pc-server/.env
+pc-server/.venv/
+pc-server/**/__pycache__/
